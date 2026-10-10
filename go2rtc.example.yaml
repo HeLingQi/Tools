@@ -1,0 +1,39 @@
+# IPTV 播放服务器配置
+
+# ── 频道表（推荐）─────────────────────────────────────────
+# 指向 "名字,rtsp://..." 格式的 txt；启动自动拉取转成频道列表，
+# 落盘缓存 playlist.cache.txt（拉取失败时顶上），每小时自动刷新。
+# 频道增删改只需改源文件，服务器自动跟上。
+playlist:
+  url: https://example.com/iptv.txt  # 改成你的频道表地址
+  cache: playlist.cache.txt   # 缓存文件名（默认）
+  refresh: 3600               # 刷新间隔秒（默认）
+
+# ── 手工频道（可选，和频道表合并）────────────────────────
+# 个别频道想手工定义时用；模板里 setts 是处理带 B 帧源的，
+# 照抄即可：
+# streams:
+#   频道名: "ffmpeg:rtsp://地址#video=copy#audio=aac#raw=-bsf:v setts=pts=DTS"
+
+api:
+  # HTTPS 主端口；证书路径也支持直接粘贴证书全文（含 -----BEGIN... 的多行字符串）
+  # Let's Encrypt 通常就是：
+  #   tls_cert: /etc/letsencrypt/live/你的域名/fullchain.pem
+  #   tls_key:  /etc/letsencrypt/live/你的域名/privkey.pem
+  tls_listen: ":54321"
+  tls_cert: cert.pem
+  tls_key: key.pem
+  # 观看密码：只输密码（弹一个密码框，不是账号密码两个框），浏览器记住 30 天
+  password: pass
+  # 局域网想留个明文 HTTP 调试端口就放开下面这行（公网别开）
+  # listen: ":54320"
+
+rtsp:
+  listen: "127.0.0.1:8554"   # ffmpeg 源的回推端口，只绑本机；不能关
+
+ffmpeg:
+  bin: ffmpeg         # 服务器上装好 ffmpeg 即可；也可写绝对路径
+
+log:
+  level: info
+  output: file

@@ -1,0 +1,15 @@
+[Unit]
+Description=GoPlayer IPTV Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/data/goplayer
+ExecStart=/data/goplayer/goplayer
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
