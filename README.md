@@ -5,4 +5,5 @@
 | 工具 | 平台 | 说明 |
 |---|---|---|
 | [FloatMonitor](FloatMonitor/) | Windows | 桌面悬浮硬件监控小窗：APU 温度、CPU、内存、网速，支持贴边吸附，单文件 C#，约 24KB |
-| [pi-extension](pi-extension/) | 全平台 | Pi Coding Agent 扩展集合：自动压缩、子代理委派、安全复制、Token测速及目标管理 |
+| [pi-extension](pi-extension/) | 全平台 | Pi Coding Agent 扩展集合：自动压缩、子代理委派、敏感数据混淆、安全复制、Token 测速、收尾验证及目标管理 |
+| [agy-extension](agy-extension/) | 全平台 | Antigravity CLI (AGY) 扩展集合：上下文与额度仪表盘、敏感数据加密保险箱、Token 测速、收尾自动验证、简体中文包与精简开发套件 |

@@ -1,0 +1,42 @@
+{
+  "obfuscate": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/obfuscate_hook.py",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/obfuscate_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/obfuscate_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/obfuscate_hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

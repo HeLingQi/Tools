@@ -1,0 +1,12 @@
+{
+  "name": "obfuscate",
+  "displayName": "Obfuscate",
+  "version": "1.2.0",
+  "description": "敏感数据本地保险箱：拦截输入明文生成占位符，read_file 影子脱敏与 PostToolUse 全工具结果覆盖（overwriteResult），run_command 内存还原，PostInvocation 助手输出兜底登记；保险箱以 AES-256 加密落盘。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "!obfuscate",
+    "!obfuscate list",
+    "!obfuscate off"
+  ]
+}

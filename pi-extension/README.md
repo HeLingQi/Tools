@@ -9,6 +9,7 @@ pi-extension/
 ├── extensions/             # 扩展源码（放到 ~/.pi/agent/extensions/）
 │   ├── auto-compact.ts     # 上下文达到 90% 阈值时自动压缩并续跑
 │   ├── delegate.ts         # 主子代理委派机制（针对复杂开发任务委派子代理）
+│   ├── obfuscate.ts        # 敏感数据本地混淆与会话加密映射（/obfuscate）
 │   ├── safe-copy.ts        # 终端长命令软折行安全续行，防止框选复制断行
 │   ├── token-speed.ts      # 模型生成速度实时监控 (tokens/s) 与 Footer 美化
 │   ├── verify.ts           # 收尾自动执行验证命令，失败自动修复一次
@@ -50,6 +51,12 @@ pi-extension/
 
 ### 6. `goal/` (目标跟踪扩展)
 - **功能**：提供结构化的 Goal 机制，支持 `/goal <任务>` 设置持久化任务目标，实时呈现 Plan、Next Action 与 Blockers，支持自动/手动模式自主推进。
+
+### 7. `obfuscate.ts` (敏感数据混淆)
+- **功能**：自动识别并混淆输入及工具输出中的私钥、`sk-*`、`AKIA/LTAI/AKID`、GitHub/API Token、JWT、18 位有效身份证号、手机号、`host:port user/pass` 及密码字段，工具调用时在内存中自动还原；会话映射使用 `~/.pi/agent/obfuscate.key` 进行 AES-256-GCM 加密存储。
+- **命令与标记**：
+  - `/obfuscate [on|off|list]`：查看状态、开关混淆或列出当前会话占位符。
+  - `!值!`：在输入中手动标记需要混淆的敏感值。
 
 ## 安装方式
 

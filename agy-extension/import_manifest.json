@@ -1,0 +1,13 @@
+{
+  "imports": [
+    {
+      "name": "ponytail",
+      "source": "antigravity",
+      "importedAt": "2026-11-15T12:59:23Z",
+      "components": [
+        "skills",
+        "commands"
+      ]
+    }
+  ]
+}

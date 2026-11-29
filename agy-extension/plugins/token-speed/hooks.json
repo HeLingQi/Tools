@@ -1,0 +1,18 @@
+{
+  "token-speed": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/speed_hook.py",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./scripts/speed_hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

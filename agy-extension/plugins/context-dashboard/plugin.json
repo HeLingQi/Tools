@@ -1,0 +1,12 @@
+{
+  "name": "context-dashboard",
+  "displayName": "Context Dashboard",
+  "version": "1.0.0",
+  "description": "融合上下文占用%、缓存命中率、5h/周额度与重置倒计时、tok/s 速度的双行紧凑状态栏，支持 !ctx 与 !usage 零 Token 查看详情面板与本地用量统计。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "!ctx",
+    "!usage",
+    "!usage 30d"
+  ]
+}

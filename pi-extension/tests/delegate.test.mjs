@@ -23,6 +23,8 @@ await test('delegate extension', async (t) => {
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.PI_OFFLINE = '1';
   delete process.env.PI_DELEGATE_CHILD;
+  delete process.env.PI_DELEGATE_STD_MODEL;
+  delete process.env.PI_DELEGATE_SOL_MODEL;
   t.after(async () => {
     for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];
     Object.assign(process.env, originalEnv);
@@ -95,7 +97,7 @@ require('node:fs').writeFileSync('synced.json', JSON.stringify(process.argv.slic
     let active = ['read', 'bash', 'edit', 'write'];
     loaded.runtime.getActiveTools = () => active;
     loaded.runtime.setActiveTools = (names) => { active = names; };
-    const ctx = { cwd, model: { id: 'gpt-6-astra', provider: '787880' }, hasUI: false };
+    const ctx = { cwd, model: { id: 'gpt-6.2-astra', provider: 'custom' }, hasUI: false };
     const emit = async (name, event = {}) => {
       for (const handler of extension.handlers.get(name) ?? []) await handler(event, ctx);
     };
@@ -110,16 +112,16 @@ require('node:fs').writeFileSync('synced.json', JSON.stringify(process.argv.slic
     assert.equal(h.extension.handlers.has('tool_call'), false, 'no hard edit guard');
     await h.emit('session_start');
     assert.deepEqual(h.active(), ['read', 'bash', 'edit', 'write', 'delegate']);
-    for (const id of ['gpt-5.6-sol', 'gemini-3.8-flash', 'gpt-6-astra-other']) {
+    for (const id of ['gpt-6.2-sol', 'gemini-3.8-flash', 'gpt-6.2-astra-other']) {
       h.ctx.model = { id };
       await h.emit('model_select', { model: h.ctx.model });
       assert.deepEqual(h.active(), ['read', 'bash', 'edit', 'write']);
-      await assert.rejects(call('blocked'), /gpt-6-astra/);
+      await assert.rejects(call('blocked'), /gpt-6\.2-astra/);
     }
     h.ctx.model = undefined;
     await h.emit('session_start');
     assert.equal(h.active().includes('delegate'), false);
-    h.ctx.model = { id: 'gpt-6-astra', provider: '787880' };
+    h.ctx.model = { id: 'gpt-6.2-astra', provider: 'custom' };
     await h.emit('model_select', { model: h.ctx.model });
     assert.equal(h.active().includes('delegate'), true);
     await h.emit('session_start');
@@ -146,7 +148,7 @@ require('node:fs').writeFileSync('synced.json', JSON.stringify(process.argv.slic
   });
 
   await t.test('passes literal input, correct models and lean file without shell interpretation', async () => {
-    for (const [agent, model] of [['pi-std', '787880/gemini-3.8-flash'], ['pi-sol', '787880/gpt-5.6-sol']]) {
+    for (const [agent, model] of [['pi-std', 'custom/deepseek-v4.1-flash'], ['pi-sol', 'custom/gpt-6.2-sol']]) {
       const task = '--help @secret $(touch SHOULD_NOT_EXIST)\nEOF\n中文任务';
       const updates = [];
       const result = await call(task, agent, undefined, x => updates.push(x));

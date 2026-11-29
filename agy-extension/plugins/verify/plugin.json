@@ -1,0 +1,12 @@
+{
+  "name": "verify",
+  "displayName": "Verify",
+  "version": "1.0.0",
+  "description": "收尾自动执行会话验证命令，失败时最多自动触发一次修复（移植自 Pi verify.ts）。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "!verify go test ./...",
+    "!verify",
+    "!verify off"
+  ]
+}

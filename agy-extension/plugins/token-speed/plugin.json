@@ -1,0 +1,10 @@
+{
+  "name": "token-speed",
+  "displayName": "Token Speed",
+  "version": "1.0.0",
+  "description": "统计纯模型生成速度 (tok/s)、端到端速度与真实 Token 用量，并提供美化状态栏脚本（移植自 Pi token-speed.ts）。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "!speed"
+  ]
+}

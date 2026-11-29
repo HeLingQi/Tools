@@ -8,8 +8,8 @@ import { getAgentDir, truncateHead, type ExtensionAPI, type ExtensionContext, ty
 
 // 子代理模型映射（可按需配置为自己的 provider/model）
 const MODELS = {
-  "pi-std": process.env.PI_DELEGATE_STD_MODEL || "787880/gemini-3.8-flash",
-  "pi-sol": process.env.PI_DELEGATE_SOL_MODEL || "787880/gpt-5.6-sol",
+  "pi-std": process.env.PI_DELEGATE_STD_MODEL || "custom/deepseek-v4.1-flash",
+  "pi-sol": process.env.PI_DELEGATE_SOL_MODEL || "custom/gpt-6.2-sol",
 };
 const MAX_EVENT_BYTES = 8 * 1024 * 1024;
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -20,7 +20,7 @@ export default function (pi: ExtensionAPI) {
   if (process.env.PI_DELEGATE_CHILD) return;
   let active: AbortController | undefined;
   const syncTools = (_event: unknown, ctx: ExtensionContext) => {
-    const enabled = ctx.model?.id === "gpt-6-astra";
+    const enabled = ctx.model?.id === "gpt-6.2-astra";
     const tools = pi.getActiveTools();
     if (tools.includes("delegate") !== enabled) {
       pi.setActiveTools([...tools.filter((name) => name !== "delegate"), ...(enabled ? ["delegate"] : [])]);
@@ -36,7 +36,7 @@ export default function (pi: ExtensionAPI) {
     description: "把任务交给独立 Pi 子进程。开发修改必须使用 pi-sol；pi-std 仅用于只读分析等非开发任务。子代理能修改当前项目文件，不继承主会话历史。",
     promptSnippet: "Astra 的开发修改必须委派给 pi-sol；主会话负责拆任务、只读审查和实际验证。",
     promptGuidelines: [
-      "当主会话模型为 gpt-6-astra 时，所有开发修改必须通过 delegate(agent: 'pi-sol') 完成，包括简单修改、小修、脚本、测试、配置和审查后的修正，不得因改动小而直接实现，也不得改派 pi-std。只有用户明确要求主会话亲自修改且不委派时才可例外；普通的开发请求、‘帮我修改’或‘继续’不构成例外。",
+      "当主会话模型为 gpt-6.2-astra 时，所有开发修改必须通过 delegate(agent: 'pi-sol') 完成，包括简单修改、小修、脚本、测试、配置和审查后的修正，不得因改动小而直接实现，也不得改派 pi-std。只有用户明确要求主会话亲自修改且不委派时才可例外；普通的开发请求、‘帮我修改’或‘继续’不构成例外。",
       "主会话负责需求澄清、任务拆分、只读代码审查、环境探测及运行测试和构建；不得使用 edit、write、bash、MCP 或其他工具直接或间接修改开发文件，格式化和自动修复也须委派。运行测试、构建产生的正常产物不受此限制，但不得借此修改源码。",
       "子代理失败、超时或验证未通过时，主会话应检查现有改动和错误，把剩余实现或修正继续委派给 pi-sol，不得自行接管编写；若委派不可用，报告阻塞并等待用户决定，不得静默降级为主会话实现。",
       "委派 task 必须完整包含必要上下文、文件范围、验收标准；保留用户给定的行数预算、函数签名和参照文件，不得删减。复杂任务先明确接口，不让子代理擅自决定关键设计。",
@@ -49,7 +49,7 @@ export default function (pi: ExtensionAPI) {
       task: Type.String({ minLength: 1, description: "完整任务、上下文、约束和验收标准" }),
     }),
     async execute(_id, { agent, task }, signal, onUpdate, ctx) {
-      if (ctx.model?.id !== "gpt-6-astra") throw new Error("delegate 仅供 gpt-6-astra 主会话使用。");
+      if (ctx.model?.id !== "gpt-6.2-astra") throw new Error("delegate 仅供 gpt-6.2-astra 主会话使用。");
       if (!Object.hasOwn(MODELS, agent)) throw new Error("未知代理。");
       if (!task.trim()) throw new Error("任务 task 不能为空。");
       const lean = join(getAgentDir(), "lean.md");

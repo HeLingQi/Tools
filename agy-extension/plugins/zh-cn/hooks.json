@@ -1,0 +1,11 @@
+{
+  "zh-cn-welcome": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./scripts/session_start.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}

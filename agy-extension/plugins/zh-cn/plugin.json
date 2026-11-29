@@ -1,0 +1,12 @@
+{
+  "name": "zh-cn",
+  "displayName": "简体中文语言包",
+  "version": "1.0.0",
+  "description": "Antigravity CLI 简体中文语言包：提供全局中文交互规范、CLI 命令与快捷键中文速查技能（/zh-help）、会话中文提示钩子及 agy-zh 终端界面汉化包装器。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/zh-help 查看 Antigravity CLI 常用斜杠命令与快捷键中文速查表",
+    "介绍当前工作区的项目结构并给出开发建议",
+    "检查当前 Git 变更并用中文总结修改要点"
+  ]
+}
