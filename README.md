@@ -4,6 +4,7 @@
 
 | 工具 | 平台 | 说明 |
 |---|---|---|
+| [status](status/) | Linux | Rust 单机监控探针，内置网页面板，展示 CPU、内存、磁盘、网络流量和最近 60 秒的趋势 |
 | [vlist-rs](vlist-rs/) | Linux | Rust 只读目录服务，支持文件预览、断点下载、目录鉴权和 WebDAV |
 | [FloatMonitor](FloatMonitor/) | Windows | 桌面悬浮硬件监控小窗：APU 温度、CPU、内存、网速，支持贴边吸附，单文件 C#，约 24KB |
 | [pi-extension](pi-extension/) | 全平台 | Pi Coding Agent 扩展集合：自动压缩、子代理委派、敏感数据混淆、安全复制、Token 测速、收尾验证及目标管理 |
