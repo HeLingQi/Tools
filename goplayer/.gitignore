@@ -1,0 +1,22 @@
+# Runtime configuration and state
+/go2rtc.yaml
+/playlist.cache.txt
+/*.log
+
+# TLS/private keys
+*.pem
+*.key
+*.crt
+*.pfx
+
+# Build outputs
+/goplayer
+/goplayer.exe
+/goplayer-*
+/dist/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

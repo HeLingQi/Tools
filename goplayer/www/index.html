@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16181d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>IPTV</title>
+<style>
+  :root {
+    --bg: #0e0f13; --panel: #16181d; --line: #262931; --hover: #1e2128;
+    --text: #e6e8ec; --dim: #8a8f9a; --accent: #4c8dff; --err: #ff6b6b; --live: #ff4d4f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; display: flex; height: 100vh; overflow: hidden; background: #000; color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+  }
+  #stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  main { flex: 1; position: relative; background: #000; }
+  main::before {
+    content: "正在加载频道…　↑↓ 换台 · 数字键选台 · [ ] 音画同步 · F 全屏"; position: absolute; inset: 0;
+    display: grid; place-items: center; color: var(--dim); text-align: center; padding: 0 12px;
+  }
+  #v { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }
+  #a { display: none; }
+  main:has(#v[src])::before { display: none; }
+
+  /* 换台时的台标浮层，像电视一样显示几秒后淡出 */
+  #osd {
+    position: absolute; top: 20px; left: 24px; display: flex; align-items: baseline; gap: 14px;
+    padding: 10px 18px; border-radius: 8px; background: #000a; pointer-events: none;
+    opacity: 0; transition: opacity .4s; text-shadow: 0 1px 2px #000;
+  }
+  #osd.show { opacity: 1; }
+  #osd b { font-size: 34px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+  #osd span { font-size: 20px; }
+
+  footer {
+    display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 10px;
+    background: linear-gradient(#16181d, #111317); border-top: 1px solid var(--line);
+  }
+  footer button {
+    width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 6px;
+    background: none; color: var(--text); cursor: pointer;
+  }
+  footer button:hover { background: var(--hover); }
+  footer button.on { color: var(--accent); }
+  svg { width: 20px; height: 20px; fill: currentColor; }
+  #now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin-left: 10px; white-space: nowrap; }
+  #num { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #name { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  #state { font-size: 12px; padding: 1px 7px; border-radius: 3px; color: var(--dim); border: 1px solid var(--line); }
+  #state:empty { display: none; }
+  #state.live { color: #fff; background: var(--live); border-color: var(--live); }
+  #state.live::before { content: "● "; }
+  #state.err { color: var(--err); border-color: var(--err); }
+
+  aside {
+    width: 280px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line);
+    transition: margin-right .25s;
+  }
+  body.nolist aside { margin-right: -280px; }
+  h1 { margin: 0; padding: 16px 16px 4px; font-size: 15px; font-weight: 600; letter-spacing: .5px; }
+  #msg { margin: 0 12px 8px; padding: 8px 10px; border-radius: 6px; background: #ff6b6b1a; color: var(--err); font-size: 13px; }
+  #msg:empty { display: none; }
+  ul { list-style: none; margin: 0; padding: 4px 8px 12px; overflow: auto; flex: 1; counter-reset: ch; }
+  li {
+    padding: 9px 10px; border-radius: 6px; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; counter-increment: ch;
+  }
+  li::before { content: counter(ch); display: inline-block; width: 22px; margin-right: 10px; color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
+  li:hover { background: var(--hover); }
+  li.on { background: #4c8dff26; color: #fff; box-shadow: inset 3px 0 var(--accent); }
+  li.on::before { color: var(--accent); }
+  ul:empty::after { content: "go2rtc.yaml 里没有配置 streams"; display: block; padding: 24px 0; text-align: center; color: var(--dim); }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+  [hidden] { display: none !important; }
+  #installBar {
+    position: fixed; left: 50%; bottom: 68px; z-index: 10; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 24px));
+    padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+    background: #16181df2; box-shadow: 0 8px 28px #000a; color: var(--text);
+  }
+  #installBar span { flex: 1; }
+  #installBar button { border: 0; border-radius: 7px; padding: 8px 13px; cursor: pointer; color: #fff; background: var(--accent); }
+  #installBar #installClose { padding: 6px; background: transparent; color: var(--dim); font-size: 20px; }
+
+  /* 手机（竖屏）和横屏矮屏（手机横过来）：频道列表改成覆盖层，默认收起 */
+  @media (max-width: 700px), (orientation: landscape) and (max-height: 500px) {
+    aside { position: absolute; right: 0; top: 0; bottom: 52px; z-index: 2; box-shadow: -8px 0 24px #000c; }
+    body:not(.nolist) #osd { display: none; }
+    main::before { font-size: 13px; }
+  }
+  /* 触屏设备：控制按钮加大到手指好按的尺寸 */
+  @media (pointer: coarse) {
+    footer { height: 56px; }
+    footer button { width: 44px; height: 44px; }
+  }
+</style>
+<div id="stage">
+  <main>
+    <video id="v" autoplay muted playsinline></video>
+    <audio id="a"></audio>
+    <div id="osd"><b id="osdNum"></b><span id="osdName"></span></div>
+  </main>
+  <footer>
+    <button id="prev" title="上一台 (↑)"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button id="next" title="下一台 (↓)"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+    <div id="now"><span id="num"></span><span id="name">未播放</span><span id="state"></span></div>
+    <button id="tog" class="on" title="频道列表 (L)"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg></button>
+    <button id="fs" title="全屏 (F)"><svg viewBox="0 0 24 24"><path d="M5 5h5v2H7v3H5zm9 0h5v5h-2V7h-3zM5 14h2v3h3v2H5zm12 0h2v5h-5v-2h3z"/></svg></button>
+  </footer>
+</div>
+<aside>
+  <h1>频道</h1>
+  <div id="msg"></div>
+  <ul id="list"></ul>
+</aside>
+<div id="installBar" hidden>
+  <span>安装到桌面，像 App 一样直接打开观看</span>
+  <button id="install">安装</button>
+  <button id="installClose" title="关闭">×</button>
+</div>
+<script src="mse.js"></script>
+<script src="player.js"></script>

@@ -1,0 +1,7 @@
+GoPlayer includes source code derived from go2rtc v1.9.14.
+
+Upstream project: https://github.com/AlexxIT/go2rtc
+Copyright (c) 2022 Alexey Khit
+Licensed under the MIT License. See LICENSE.
+
+This repository keeps only the RTSP, FFmpeg, MP4/MSE, API, stream and web-player components required by GoPlayer.
