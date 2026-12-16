@@ -4,4 +4,4 @@ config.json
 /configs/config.toml
 /configs/config.json
 /dist/
-/weiyun/
+/target/
