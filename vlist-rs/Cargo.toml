@@ -1,0 +1,22 @@
+[package]
+name = "vlist"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.8"
+axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
+base64 = "0.22"
+chrono = "0.4"
+httpdate = "1"
+percent-encoding = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["fs"] }
+url = "2"
+
+[profile.release]
+strip = true
