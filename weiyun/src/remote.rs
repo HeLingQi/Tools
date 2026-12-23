@@ -43,6 +43,106 @@ pub fn split(path: &str) -> Result<(&str, &str)> {
     Ok((if p.is_empty() { "/" } else { p }, n))
 }
 
+fn extract_code(v: &Value) -> Option<i64> {
+    if let Some(n) = v.as_i64() {
+        return Some(n);
+    }
+    if let Some(obj) = v.as_object() {
+        for key in ["code", "retcode", "ret", "errcode", "errno", "error_code"] {
+            if let Some(val) = obj.get(key) {
+                if let Some(n) = val.as_i64() {
+                    return Some(n);
+                }
+                if let Some(n) = val
+                    .as_str()
+                    .and_then(|s| s.trim().parse::<i64>().ok())
+                    .filter(|n| (1..=999_999_999).contains(&n.abs()))
+                {
+                    return Some(n);
+                }
+            }
+        }
+        return None;
+    }
+    if let Some(s) = v.as_str() {
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            let neg = bytes[i] == b'-';
+            let start = if neg { i + 1 } else { i };
+            let prev_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            if prev_ok && start < bytes.len() && bytes[start].is_ascii_digit() {
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                let next_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+                let digits = end - start;
+                if next_ok
+                    && (2..=9).contains(&digits)
+                    && let Ok(n) = s[i..end].parse::<i64>()
+                {
+                    return Some(n);
+                }
+                i = end;
+                continue;
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+fn sanitize_err_msg(s: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for word in s.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        let has_secret_kw = [
+            "http://", "https://", "token", "cookie", "skey", "wy_", "bearer",
+        ]
+        .iter()
+        .any(|k| lower.contains(k));
+        let mut run = 0usize;
+        let has_long_blob = word.chars().any(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '=' | '/' | '+') {
+                run += 1;
+                run >= 20
+            } else {
+                run = 0;
+                false
+            }
+        });
+        if has_secret_kw || has_long_blob {
+            parts.push("[redacted]");
+        } else {
+            parts.push(word);
+        }
+    }
+    let joined: String = parts.join(" ").chars().take(180).collect();
+    if joined.is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
+}
+
+fn payload_error_detail(v: &Value) -> Option<String> {
+    let code = extract_code(v);
+    let msg = if let Some(obj) = v.as_object() {
+        ["msg", "message", "err_msg", "error_msg", "detail"]
+            .into_iter()
+            .find_map(|k| obj.get(k).and_then(Value::as_str).and_then(sanitize_err_msg))
+    } else {
+        v.as_str().and_then(sanitize_err_msg)
+    };
+    match (code, msg) {
+        (Some(c), Some(m)) if m != c.to_string() => Some(format!("{c}: {m}")),
+        (Some(c), _) => Some(c.to_string()),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
+    }
+}
+
 pub fn decode(body: &str) -> Result<Value> {
     let rpc: Value = serde_json::from_str(body)
         .ok()
@@ -66,9 +166,21 @@ pub fn decode(body: &str) -> Result<Value> {
             if result.to_string().contains("117406") {
                 117406
             } else {
-                0
+                result["content"]
+                    .as_array()
+                    .and_then(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v["text"].as_str())
+                            .find_map(|t| extract_code(&Value::String(t.to_owned())))
+                    })
+                    .unwrap_or(0)
             }
         });
+        if !rpc["error"].is_null()
+            && let Some(msg) = rpc["error"]["message"].as_str().and_then(sanitize_err_msg)
+        {
+            bail!("微云请求失败 ({code}: {msg})")
+        }
         bail!("微云请求失败 ({code})")
     }
     let payload = result
@@ -86,6 +198,9 @@ pub fn decode(body: &str) -> Result<Value> {
     if !payload["error"].is_null() && payload["error"] != "" {
         if payload["error"].to_string().contains("117406") {
             bail!("微云请求失败 (117406)")
+        }
+        if let Some(detail) = payload_error_detail(&payload["error"]) {
+            bail!("微云操作失败 ({detail})")
         }
         bail!("微云操作失败")
     }
@@ -308,7 +423,11 @@ impl Remote {
     }
     pub fn delete(&mut self, entry: &Entry, permanent: bool) -> Result<()> {
         // Delete the ID we checked, not a replacement that appeared at the same path.
-        let mut a = entry.selection();
+        let mut a = if entry.dir {
+            json!({"dir_list":[{"dir_key":entry.id,"pdir_key":entry.parent_key,"dir_name":entry.name}]})
+        } else {
+            entry.selection()
+        };
         if permanent {
             a["delete_completely"] = json!(true)
         }

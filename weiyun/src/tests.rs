@@ -147,6 +147,7 @@ fn mock() -> Remote {
                 "weiyun.delete" => {
                     assert_ne!(a["delete_completely"], true);
                     if a["dir_list"].is_array() {
+                        assert!(a["dir_list"][0]["dir_name"].as_str().is_some_and(|s| !s.is_empty()));
                         dirs.clear()
                     } else {
                         files.clear()
@@ -342,4 +343,193 @@ fn paths_and_responses() {
     ] {
         assert!(!transfer::public(ip.parse().unwrap()));
     }
+}
+
+fn mock_upload(
+    handler: impl Fn(usize, &Value) -> (&'static str, String) + Send + 'static,
+) -> (Remote, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut remote = Remote::new(Config {
+        token: "dummy".into(),
+        cookie: String::new(),
+    })
+    .unwrap();
+    remote.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let upload_calls = Arc::new(AtomicUsize::new(0));
+    let count = upload_calls.clone();
+    std::thread::spawn(move || {
+        let mut uploaded = None;
+        for stream in listener.incoming() {
+            let mut s = stream.unwrap();
+            let mut reader = BufReader::new(&s);
+            let mut len = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(v) = line.to_lowercase().strip_prefix("content-length: ") {
+                    len = v.trim().parse().unwrap()
+                }
+            }
+            let mut body = vec![0; len];
+            reader.read_exact(&mut body).unwrap();
+            let rpc: Value = serde_json::from_slice(&body).unwrap();
+            let a = &rpc["params"]["arguments"];
+            let (status, reply) = match rpc["params"]["name"].as_str().unwrap() {
+                "weiyun.list" => {
+                    let files = uploaded
+                        .iter()
+                        .map(|n| json!({"filename":"a","file_id":"id","file_size":n,"file_mtime":1}))
+                        .collect::<Vec<_>>();
+                    (
+                        "200 OK",
+                        json!({"result":{"structuredContent":{"pdir_key":"root","finish_flag":true,"file_list":files}}})
+                            .to_string(),
+                    )
+                }
+                "weiyun.upload" => {
+                    let seq = count.fetch_add(1, Ordering::SeqCst) + 1;
+                    let res = handler(seq, a);
+                    if res.0 == "200 OK"
+                        && !a["file_data"].is_null()
+                        && res.1.contains("\"upload_state\":2")
+                    {
+                        uploaded = a["file_size"].as_u64();
+                    }
+                    res
+                }
+                _ => panic!("unexpected mock request"),
+            };
+            write!(
+                s,
+                "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    (remote, upload_calls)
+}
+
+#[test]
+fn upload_retries_transient_preflight_and_chunk() {
+    let (mut r, calls) = mock_upload(|seq, a| match seq {
+        1 => ("502 Bad Gateway", String::new()),
+        2 => (
+            "200 OK",
+            json!({"result":{"isError":true,"content":[{"type":"text","text":"117406"}]}})
+                .to_string(),
+        ),
+        3 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"upload_key":"k","channel_list":[{"id":1,"offset":0,"len":a["file_size"]}]}}})
+                .to_string(),
+        ),
+        4 => ("429 Too Many Requests", String::new()),
+        5 => ("503 Service Unavailable", String::new()),
+        6 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"upload_key":"k","channel_list":[{"id":1,"offset":0,"len":a["file_size"]}]}}})
+                .to_string(),
+        ),
+        7 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"upload_state":2,"filename":a["filename"],"file_id":"id"}}})
+                .to_string(),
+        ),
+        _ => panic!("unexpected upload call {seq}"),
+    });
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"retry-me").unwrap();
+    r.put("/a", &file, None).unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 7);
+    assert_eq!(r.get("/a").unwrap().size, 8);
+}
+
+#[test]
+fn upload_fails_fast_on_non_transient_preflight() {
+    let (mut r, calls) = mock_upload(|_, _| ("403 Forbidden", String::new()));
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"abc").unwrap();
+    assert!(r.put("/a", &file, None).is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn upload_stops_after_max_transient_errors() {
+    let (mut r, calls) = mock_upload(|_, _| ("503 Service Unavailable", String::new()));
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"abc").unwrap();
+    assert!(r.put("/a", &file, None).is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 9);
+}
+
+#[test]
+fn decode_payload_error_exposes_sanitized_detail() {
+    let obj_err = json!({"result":{"structuredContent":{"error":{"code":22001,"msg":"空间不足"}}}}).to_string();
+    let msg = remote::decode(&obj_err).unwrap_err().to_string();
+    assert_eq!(msg, "微云操作失败 (22001: 空间不足)");
+
+    let str_err = json!({"result":{"structuredContent":{"error":"quota exceeded"}}}).to_string();
+    assert_eq!(
+        remote::decode(&str_err).unwrap_err().to_string(),
+        "微云操作失败 (quota exceeded)"
+    );
+
+    let secret_err = json!({
+        "result": {
+            "structuredContent": {
+                "error": "bad https://secret.example/x mcp_token=abcdef123456789012345 ABCDEFGHIJKLMNOPQRSTUVWX"
+            }
+        }
+    })
+    .to_string();
+    let redacted = remote::decode(&secret_err).unwrap_err().to_string();
+    assert!(redacted.contains("[redacted]"), "{redacted}");
+    for leak in ["secret.example", "mcp_token", "abcdef123456789012345", "ABCDEFGHIJKLMNOPQRSTUVWX"] {
+        assert!(!redacted.contains(leak), "leaked {leak}: {redacted}");
+    }
+
+    let retry_err = json!({"result":{"structuredContent":{"error":{"code":117406,"msg":"busy"}}}}).to_string();
+    assert_eq!(
+        remote::decode(&retry_err).unwrap_err().to_string(),
+        "微云请求失败 (117406)"
+    );
+
+    let no_echo = remote::decode(r#"{"result":{"isError":true,"content":[{"type":"text","text":"do not echo"}]}}"#)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(no_echo, "微云请求失败 (0)");
+    assert!(!no_echo.contains("do not echo"));
+
+    let with_code = remote::decode(r#"{"result":{"isError":true,"content":[{"type":"text","text":"retcode 22001"}]}}"#)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(with_code, "微云请求失败 (22001)");
+
+    let rpc_err = json!({"error":{"code":-32603,"message":"delete dir failed https://x.test/a"}}).to_string();
+    assert_eq!(
+        remote::decode(&rpc_err).unwrap_err().to_string(),
+        "微云请求失败 (-32603: delete dir failed [redacted])"
+    );
+
+    let long_rpc_err = json!({"error":{"code":-32603,"message":"tool execution failed (tool: weiyun.delete): type:business, code:12345, msg:dir not empty"}}).to_string();
+    let long_msg = remote::decode(&long_rpc_err).unwrap_err().to_string();
+    assert!(long_msg.contains("code:12345"), "{long_msg}");
+    assert!(long_msg.contains("msg:dir not empty"), "{long_msg}");
+}
+
+#[test]
+fn delete_dir_sends_dir_name() {
+    let mut r = mock();
+    r.mkdir("/sub").unwrap();
+    let e = r.get("/sub").unwrap();
+    assert!(e.dir);
+    r.delete(&e, false).unwrap();
+    assert!(r.lookup("/sub").unwrap().is_none());
 }

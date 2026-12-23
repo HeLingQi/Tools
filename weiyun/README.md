@@ -20,13 +20,15 @@ bin=target/x86_64-unknown-linux-musl/release/weiyun
 
 ## 配置
 
+打开[腾讯微云授权页面](https://www.weiyun.com/authorize)，登录并完成授权后，复制页面提供的 MCP Token。客户端中的 `wy:/` 对应该 Token 的授权根目录。
+
 ```bash
 mkdir -p ~/.config/weiyun
 # 仅首次安装时复制，不要覆盖已有凭据
 (umask 077; cp -n configs/config.example.toml ~/.config/weiyun/config.toml)
 ```
 
-在文件中填写 `token`，`cookie` 可选。默认目录为 `$XDG_CONFIG_HOME/weiyun`，未设置则使用 `~/.config/weiyun`。也可用 `--config /opt/weiyun/config.toml` 指定配置。拒绝未知字段、符号链接和权限过宽的配置文件。不要提交真实配置或缓存。
+将复制的 Token 填入 `~/.config/weiyun/config.toml` 的 `token` 字段，`cookie` 可选。默认目录为 `$XDG_CONFIG_HOME/weiyun`，未设置则使用 `~/.config/weiyun`。也可用 `--config /opt/weiyun/config.toml` 指定配置。拒绝未知字段、符号链接和权限过宽的配置文件。不要提交真实配置或缓存。
 
 ## 命令
 

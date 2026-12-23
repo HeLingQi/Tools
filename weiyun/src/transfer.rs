@@ -115,6 +115,25 @@ fn request(raw: &str, cookie: &str, range: Option<(u64, u64)>) -> Result<Respons
     }
     req.send().map_err(|_| anyhow!("下载连接失败"))
 }
+const MAX_TRANSIENT: u32 = 8;
+
+fn is_transient(err: &anyhow::Error) -> bool {
+    let msg = err.to_string();
+    msg.contains("117406")
+        || msg.starts_with("微云 HTTP 5")
+        || msg == "微云 HTTP 429"
+        || msg == "微云连接失败"
+        || msg == "读取微云响应失败"
+}
+
+fn backoff(attempt: u32) -> Duration {
+    if cfg!(test) {
+        Duration::from_millis(1)
+    } else {
+        Duration::from_secs(2u64.saturating_pow(attempt.min(5)).min(30))
+    }
+}
+
 impl Remote {
     pub fn upload(
         &mut self,
@@ -127,16 +146,29 @@ impl Remote {
         init["filename"] = json!(name);
         init["pdir_key"] = json!(parent);
         let mut seen = HashSet::new();
-        let mut stalls = 0;
+        let mut stalls = 0u32;
+        let mut transient = 0u32;
         loop {
             ensure!(stalls < 8, "上传分片未推进");
-            let mut v = self.call("upload", init.clone())?;
+            let mut v = match self.call("upload", init.clone()) {
+                Ok(v) => v,
+                Err(e) if is_transient(&e) => {
+                    transient += 1;
+                    if transient > MAX_TRANSIENT {
+                        return Err(e);
+                    }
+                    std::thread::sleep(backoff(transient - 1));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             if v["file_exist"] != true && v["upload_state"] != 2 {
                 let Some(c) = v["channel_list"]
                     .as_array()
                     .and_then(|a| a.iter().find(|c| c["len"].as_u64().unwrap_or(0) > 0))
                 else {
                     stalls += 1;
+                    std::thread::sleep(backoff(stalls - 1));
                     continue;
                 };
                 let off = c["offset"].as_u64().unwrap_or(0);
@@ -160,18 +192,20 @@ impl Remote {
                     }
                 }
                 v = match self.call("upload", args) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let msg = e.to_string();
-                        if msg.contains("117406")
-                            || msg.starts_with("微云 HTTP 5")
-                            || msg == "微云 HTTP 429"
-                            || msg == "微云连接失败"
-                        {
-                            continue;
-                        }
-                        return Err(e);
+                    Ok(v) => {
+                        transient = 0;
+                        v
                     }
+                    Err(e) if is_transient(&e) => {
+                        transient += 1;
+                        if transient > MAX_TRANSIENT {
+                            return Err(e);
+                        }
+                        seen.remove(&(id, off, len));
+                        std::thread::sleep(backoff(transient - 1));
+                        continue;
+                    }
+                    Err(e) => return Err(e),
                 };
                 if v["upload_state"] != 2 {
                     continue;
