@@ -7,7 +7,10 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{self, Read},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -263,7 +266,7 @@ impl Listing {
 pub struct Remote {
     cfg: Config,
     client: Client,
-    seq: u64,
+    seq: AtomicU64,
     #[cfg(test)]
     pub endpoint: String,
     dirs: HashMap<String, (Instant, Arc<Listing>)>,
@@ -277,16 +280,14 @@ impl Remote {
                 .timeout(Duration::from_secs(120))
                 .redirect(same_origin())
                 .build()?,
-            seq: 0,
+            seq: AtomicU64::new(0),
             dirs: HashMap::new(),
             links: HashMap::new(),
             #[cfg(test)]
             endpoint: String::new(),
         })
     }
-    pub fn call(&mut self, name: &str, mut args: Value) -> Result<Value> {
-        self.seq += 1;
-        args["req_header"] = json!({"qua":"LINUX_SERVER_TENCENTWEIYUNGO_0.1.0","version":"1.0.3"});
+    fn post_rpc(&self, payload: String) -> Result<Value> {
         let endpoint = "https://www.weiyun.com/api/v3/mcpserver";
         #[cfg(test)]
         let endpoint = if self.endpoint.is_empty() {
@@ -298,12 +299,13 @@ impl Remote {
             .client
             .post(endpoint)
             .header("Accept", "application/json, text/event-stream")
+            .header("Content-Type", "application/json")
             .header("WyHeader", format!("{}={}", "mcp_token", self.cfg.token));
         if !self.cfg.cookie.is_empty() {
             req = req.header("Cookie", &self.cfg.cookie)
         }
         let mut body = String::new();
-        let resp=req.json(&json!({"jsonrpc":"2.0","id":self.seq,"method":"tools/call","params":{"name":format!("weiyun.{name}"),"arguments":args}})).send().map_err(|_|anyhow!("微云连接失败"))?;
+        let resp = req.body(payload).send().map_err(|_| anyhow!("微云连接失败"))?;
         ensure!(
             resp.status().is_success(),
             "微云 HTTP {}",
@@ -314,6 +316,27 @@ impl Remote {
             .map_err(|_| anyhow!("读取微云响应失败"))?;
         ensure!(body.len() <= 1048576, "响应过大");
         decode(&body)
+    }
+    pub fn call_raw_args(&self, name: &str, raw_args: &str) -> Result<Value> {
+        let id = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let payload = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"weiyun.{name}","arguments":{raw_args}}}}}"#
+        );
+        self.post_rpc(payload)
+    }
+    pub fn call_shared(&self, name: &str, mut args: Value) -> Result<Value> {
+        let id = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        args["req_header"] = json!({"qua":"LINUX_SERVER_TENCENTWEIYUNGO_0.1.0","version":"1.0.3"});
+        let payload = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": {"name": format!("weiyun.{name}"), "arguments": args}
+        }))?;
+        self.post_rpc(payload)
+    }
+    pub fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+        self.call_shared(name, args)
     }
     fn fetch(&mut self, dir: &str, parent: &str) -> Result<Listing> {
         let mut entries = vec![];

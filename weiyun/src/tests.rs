@@ -533,3 +533,131 @@ fn delete_dir_sends_dir_name() {
     r.delete(&e, false).unwrap();
     assert!(r.lookup("/sub").unwrap().is_none());
 }
+
+#[test]
+fn upload_reuses_next_channels_without_repreflight() {
+    let (mut r, calls) = mock_upload(|seq, a| match seq {
+        1 => {
+            assert!(a["file_data"].is_null());
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"upload_key":"k1","ex":"e1","channel_list":[{"id":1,"offset":0,"len":4}]}}})
+                    .to_string(),
+            )
+        }
+        2 => {
+            assert_eq!(B64.decode(a["file_data"].as_str().unwrap()).unwrap(), b"abcd");
+            assert_eq!(a["upload_key"], "k1");
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"upload_state":1,"channel_list":[{"id":2,"offset":4,"len":4}]}}})
+                    .to_string(),
+            )
+        }
+        3 => {
+            assert_eq!(B64.decode(a["file_data"].as_str().unwrap()).unwrap(), b"efgh");
+            assert_eq!(a["upload_key"], "k1");
+            assert_eq!(a["ex"], "e1");
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"upload_state":2,"filename":a["filename"],"file_id":"id"}}})
+                    .to_string(),
+            )
+        }
+        _ => panic!("unexpected upload call {seq}"),
+    });
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"abcdefgh").unwrap();
+    r.put("/a", &file, None).unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    assert_eq!(r.get("/a").unwrap().size, 8);
+}
+
+#[test]
+fn upload_consumes_multi_channel_batch_concurrently() {
+    let (mut r, calls) = mock_upload(|seq, a| match seq {
+        1 => {
+            assert!(a["file_data"].is_null());
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"upload_key":"k","channel_list":[
+                    {"id":1,"offset":0,"len":4},
+                    {"id":2,"offset":4,"len":4},
+                    {"id":3,"offset":8,"len":4}
+                ]}}})
+                .to_string(),
+            )
+        }
+        2..=4 => {
+            let bytes = B64.decode(a["file_data"].as_str().unwrap()).unwrap();
+            let expected: &[u8] = match a["channel_id"].as_u64().unwrap() {
+                1 => b"0123",
+                2 => b"4567",
+                3 => b"89ab",
+                id => panic!("unexpected channel_id {id}"),
+            };
+            assert_eq!(bytes.as_slice(), expected);
+            let state = if seq == 4 { 2 } else { 1 };
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"upload_state":state,"filename":a["filename"],"file_id":"id"}}})
+                    .to_string(),
+            )
+        }
+        _ => panic!("unexpected upload call {seq}"),
+    });
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"0123456789ab").unwrap();
+    r.put("/a", &file, None).unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
+    assert_eq!(r.get("/a").unwrap().size, 12);
+}
+
+#[test]
+fn upload_retries_50000_and_fails_fast_on_permanent_codes() {
+    let (mut r, calls) = mock_upload(|seq, a| match seq {
+        1 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"error":{"code":50000,"msg":"service busy"}}}})
+                .to_string(),
+        ),
+        2 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"upload_key":"k","channel_list":[{"id":1,"offset":0,"len":a["file_size"]}]}}})
+                .to_string(),
+        ),
+        3 => (
+            "200 OK",
+            json!({"result":{"structuredContent":{"upload_state":2,"filename":a["filename"],"file_id":"id"}}})
+                .to_string(),
+        ),
+        _ => panic!("unexpected upload call {seq}"),
+    });
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"busy").unwrap();
+    r.put("/a", &file, None).unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+    for code in [-6014, 117401] {
+        let (mut r_perm, calls_perm) = mock_upload(move |_, _| {
+            (
+                "200 OK",
+                json!({"result":{"structuredContent":{"error":{"code":code,"msg":"permanent"}}}})
+                    .to_string(),
+            )
+        });
+        assert!(r_perm.put("/a", &file, None).is_err());
+        assert_eq!(calls_perm.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn format_rate_and_eta_sanity() {
+    assert_eq!(transfer::fmt_rate(512 * 1024, 1.0), "512.0 KiB/s");
+    assert_eq!(transfer::fmt_rate(2 * 1024 * 1024, 1.0), "2.00 MiB/s");
+    assert_eq!(transfer::fmt_rate(100, 0.0), "0.0 KiB/s");
+    assert_eq!(transfer::fmt_eta(100, 0.0), "--");
+    assert_eq!(transfer::fmt_eta(45, 1.0), "45s");
+    assert_eq!(transfer::fmt_eta(125, 1.0), "2m5s");
+    assert_eq!(transfer::fmt_eta(3725, 1.0), "1h2m5s");
+}
