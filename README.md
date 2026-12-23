@@ -1,5 +1,7 @@
 # Tools
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 个人常用小工具合集，每个工具一个子目录，各自带 README。
 
 | 工具 | 平台 | 说明 |
